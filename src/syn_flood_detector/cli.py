@@ -58,9 +58,11 @@ class Pipeline:
         out_dir.mkdir(parents=True, exist_ok=True)
         json_path = out_dir / "incident.json"
         md_path = out_dir / "incident_report.md"
-        json_path.write_text(build_json_log(self.windows, self.responder.actions))
+        json_path.write_text(build_json_log(self.windows, self.responder.actions),
+                             encoding="utf-8")
         md_path.write_text(
-            build_markdown_report(self.windows, self.responder.actions, self.service)
+            build_markdown_report(self.windows, self.responder.actions, self.service),
+            encoding="utf-8",
         )
         n_attack = sum(1 for w in self.windows if w.is_attack)
         print(f"\nAnalysed {len(self.windows)} window(s): {n_attack} attack window(s), "
@@ -278,7 +280,17 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _safe_console() -> None:
+    """Never crash on a console that can't show emoji (e.g. Windows cp1252)."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")
+        except (AttributeError, ValueError):
+            pass
+
+
 def main(argv=None) -> int:
+    _safe_console()
     parser = build_parser()
     args = parser.parse_args(argv)
     return args.func(args)
