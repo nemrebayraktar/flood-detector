@@ -98,8 +98,8 @@ On Windows, tick **"Add Python to PATH"** during installation.
 **2. Download the project:**
 
 ```bash
-git clone https://github.com/nemrebayraktar/syn-sentinel-detector.git
-cd syn-sentinel-detector
+git clone https://github.com/nemrebayraktar/syn-flood-detector.git
+cd syn-flood-detector
 ```
 
 (No git? Use the green **Code → Download ZIP** button on GitHub and unzip it.)

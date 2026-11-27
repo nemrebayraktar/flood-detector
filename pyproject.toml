@@ -17,7 +17,7 @@ dev = ["pytest>=7"]
 syn-flood-detector = "syn_flood_detector.cli:main"
 
 [project.urls]
-Repository = "https://github.com/nemrebayraktar/syn-sentinel-detector"
+Repository = "https://github.com/nemrebayraktar/syn-flood-detector"
 
 [build-system]
 requires = ["setuptools>=68"]
