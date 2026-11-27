@@ -1,15 +1,16 @@
 """SYN Flood Detector: a lightweight SYN-flood / volumetric DoS detection sensor.
 
-The package is intentionally split so each part is testable in isolation:
-
-    events.py     -> the PacketEvent data model (the only thing the engine sees)
+    events.py     -> PacketEvent, the only data model the engine sees
     detector.py   -> sliding-window statistical detection engine
+    sources.py    -> live capture and pcap read/write (optional scapy)
     simulator.py  -> synthetic lab traffic (baseline + controlled attack burst)
-    responder.py  -> mitigation actions (dry-run by default, nftables optional)
-    report.py     -> JSON event log + Markdown incident report
-    cli.py        -> wires everything together (`syn-flood-detector demo`)
+    alerts.py     -> attack start/end alerts: console, Telegram, JSON Lines
+    responder.py  -> OS-aware mitigation (dry-run by default, nftables live)
+    report.py     -> JSON + Markdown incident report
+    cli.py        -> commands: demo, simulate, replay, monitor
 
-Nothing here touches a real network unless you explicitly opt into live mode.
+Nothing touches a real network unless you run `monitor` (capture) or pass
+`--live-mitigate` (firewall rules).
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

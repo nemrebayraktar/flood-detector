@@ -27,7 +27,7 @@ import platform as _platform
 import shutil
 import subprocess
 from dataclasses import dataclass, field
-from typing import List, Optional, Protocol
+from typing import Callable, List, Optional, Protocol
 
 from .detector import WindowStats
 
@@ -59,34 +59,52 @@ def current_os() -> str:
     return "linux"
 
 
-def build_rule(os_name: str, port: int, rate_limit: str,
+NFT_TABLE = "syn_flood_detector"
+
+# Linux: our rules live in their own nftables table, so they never touch your
+# existing firewall and can be removed in one go:
+#     sudo nft delete table inet syn_flood_detector
+LINUX_SETUP = [
+    f"nft add table inet {NFT_TABLE}",
+    f"nft add chain inet {NFT_TABLE} input "
+    "{ type filter hook input priority 0 ; policy accept ; }",
+]
+
+
+def build_rule(os_name: str, port: Optional[int], rate_limit: str,
                top_source: Optional[str]) -> str:
     """Return the firewall command appropriate to the OS.
 
-    rate_limit is expressed as "<count>/second". On Windows, where there is no
-    native SYN rate-limit, we fall back to blocking the single worst source IP
-    the detector flagged (window.top_source).
+    rate_limit is "<count>/second". port=None means "all TCP ports".
+    On Windows, which has no native SYN rate-limit, we block the single worst
+    source IP the detector flagged (window.top_source).
     """
     if os_name == "linux":
+        dport = f"tcp dport {port} " if port else "meta l4proto tcp "
         return (
-            f"nft add rule inet filter input "
-            f"tcp dport {port} tcp flags syn "
-            f"limit rate over {rate_limit} drop"
+            f"nft add rule inet {NFT_TABLE} input "
+            f"{dport}tcp flags syn limit rate over {rate_limit} drop"
         )
     if os_name == "darwin":
-        # pf rate-limits new connections per source; loaded into our own anchor.
+        # pf: sources opening connections faster than the limit are moved into
+        # the <sfd_abusers> table, and everything from that table is blocked.
+        # Loaded into our own anchor; remove with: sudo pfctl -a syn-flood-detector -F all
         count = rate_limit.split("/")[0]
+        to_port = f" to port {port}" if port else ""
         return (
-            f'echo "block in quick proto tcp to port {port} '
-            f'flags S/SA keep state '
-            f'(max-src-conn-rate {count}/1)" | sudo pfctl -a syn-flood-detector -f -'
+            "printf 'table <sfd_abusers> persist\\n"
+            "block in quick from <sfd_abusers>\\n"
+            f"pass in proto tcp{to_port} flags S/SA keep state "
+            f"(max-src-conn-rate {count}/1, overload <sfd_abusers> flush global)\\n' "
+            "| sudo pfctl -a syn-flood-detector -f -"
         )
     if os_name == "windows":
         src = top_source or "<top-source-ip>"
+        local_port = f" -LocalPort {port}" if port else ""
         return (
             f'New-NetFirewallRule -DisplayName "syn-flood-detector-block-{src}" '
-            f'-Direction Inbound -Action Block -Protocol TCP '
-            f'-LocalPort {port} -RemoteAddress {src}'
+            f"-Direction Inbound -Action Block -Protocol TCP{local_port} "
+            f"-RemoteAddress {src}"
         )
     return f"# no mitigation rule defined for OS '{os_name}'"
 
@@ -108,7 +126,7 @@ class DryRunResponder:
     and screenshots across Linux/macOS/Windows).
     """
 
-    port: int = 80
+    port: Optional[int] = 80
     rate_limit: str = "100/second"
     os_name: str = field(default_factory=current_os)
     _actions: List[MitigationAction] = field(default_factory=list, init=False)
@@ -132,18 +150,35 @@ class DryRunResponder:
 
 @dataclass
 class LiveResponder:
-    """Opt-in responder that actually applies the rule. Lab host only.
+    """Opt-in responder that actually applies the rule. Your own host only.
 
-    Linux is wired up via `nft`. macOS/Windows are intentionally not auto-applied
-    yet: they raise a clear error so you are never misled into thinking a rule
-    was enforced when it was not.
+    Linux is wired up via `nft`. macOS/Windows are intentionally not
+    auto-applied yet: construction fails immediately with a clear message, so
+    the sensor never runs believing it is enforcing rules when it is not.
     """
 
-    port: int = 80
+    port: Optional[int] = 80
     rate_limit: str = "100/second"
     os_name: str = field(default_factory=current_os)
+    runner: Callable[[List[str]], None] = field(default=None)  # injectable for tests
     _actions: List[MitigationAction] = field(default_factory=list, init=False)
     _applied_rules: set = field(default_factory=set, init=False)
+    _setup_done: bool = field(default=False, init=False)
+
+    def __post_init__(self) -> None:
+        if self.os_name != "linux":
+            raise RuntimeError(
+                f"Live mitigation is only implemented for Linux so far; on "
+                f"{self.os_name} run without --live-mitigate and apply the shown "
+                f"rule manually."
+            )
+        if self.runner is None:
+            if shutil.which("nft") is None:
+                raise RuntimeError(
+                    "nft binary not found; install nftables or run without "
+                    "--live-mitigate"
+                )
+            self.runner = lambda argv: subprocess.run(argv, check=True)
 
     @property
     def actions(self) -> List[MitigationAction]:
@@ -153,17 +188,11 @@ class LiveResponder:
         cmd = build_rule(self.os_name, self.port, self.rate_limit, window.top_source)
         applied = False
         if cmd not in self._applied_rules:
-            if self.os_name != "linux":
-                raise RuntimeError(
-                    f"Live mitigation is only implemented for Linux so far; "
-                    f"on {self.os_name} use dry-run and apply the shown rule "
-                    f"manually. (Contributions welcome.)"
-                )
-            if shutil.which("nft") is None:
-                raise RuntimeError(
-                    "nft binary not found; install nftables or use DryRunResponder"
-                )
-            subprocess.run(cmd.split(), check=True)
+            if not self._setup_done:
+                for setup in LINUX_SETUP:
+                    self.runner(setup.split())
+                self._setup_done = True
+            self.runner(cmd.split())
             self._applied_rules.add(cmd)
             applied = True
         action = MitigationAction(

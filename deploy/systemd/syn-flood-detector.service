@@ -1,0 +1,35 @@
+# systemd unit: runs the sensor in the background, starts at boot, restarts on failure.
+#
+# Install with:  sudo ./deploy/install-linux.sh
+# Logs:          journalctl -u syn-flood-detector -f
+# Config:        /etc/syn-flood-detector/env  (interface, port, Telegram secrets)
+
+[Unit]
+Description=SYN Flood Detector - SYN-flood / DoS detection sensor
+Documentation=https://github.com/nemrebayraktar/syn-flood-detector
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/syn-flood-detector/env
+ExecStart=/opt/syn-flood-detector/venv/bin/syn-flood-detector monitor \
+    --iface ${SFD_IFACE} --port ${SFD_PORT} \
+    --log-file /var/log/syn-flood-detector/events.jsonl \
+    --out /var/lib/syn-flood-detector/reports \
+    $SFD_EXTRA_ARGS
+Restart=on-failure
+RestartSec=5
+
+# Hardening: the sensor only needs to capture packets and (optionally)
+# manage firewall rules, so we grant exactly those two capabilities.
+AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/log/syn-flood-detector /var/lib/syn-flood-detector
+
+[Install]
+WantedBy=multi-user.target

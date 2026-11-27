@@ -1,218 +1,224 @@
 # SYN Flood Detector
 
-A lightweight **SYN-flood / volumetric DoS detection sensor** with cross-platform
-firewall mitigation for **Linux, macOS and Windows**, built for a home SOC /
-blue-team lab.
+[![CI](https://github.com/nemrebayraktar/syn-flood-detector/actions/workflows/ci.yml/badge.svg)](https://github.com/nemrebayraktar/syn-flood-detector/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-3.9%2B-blue)
+![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey)
+![License](https://img.shields.io/badge/license-MIT-green)
 
-It watches TCP handshake traffic, spots SYN-flood patterns with three combined
-statistical signals, and produces the firewall rule that would cut the flood off
-on the operating system it runs on. A built-in **synthetic traffic generator**
-lets you run the whole *detect → mitigate → report* pipeline on any computer,
-with no admin rights and no network access.
+**🇹🇷 Türkçe: [README.tr.md](README.tr.md)**
 
-> **Scope:** this is a *defensive* tool. The generator creates traffic in memory
-> to test the detector and never sends packets to any host. Use live
-> mitigation only on systems you own.
+A lightweight **SYN-flood / volumetric DoS detection sensor** for Linux, macOS
+and Windows. It watches TCP handshakes on a live network interface or a capture
+file, detects SYN floods with three combined statistical signals, alerts you on
+Telegram, writes SIEM-ready logs and applies firewall mitigation on Linux.
+
+```
+Platform: linux  (mitigation mode: LIVE)
+  [clean ]      25 SYN/s  half-open   2%  src  118  #
+  [ATTACK]     901 SYN/s  half-open  98%  src  400  #############################
+
+🔴 SYN flood detected on web-01 (eth0:80)
+Time: 2026-11-28 01:20:25 UTC
+Rate: 901 SYN/s | half-open 98%
+Sources: 400 (top: 185.54.125.59)
+
+  [ATTACK]     897 SYN/s  half-open  98%  src  400  #############################
+  [clean ]      25 SYN/s  half-open   1%  src  118  #
+
+🟢 SYN flood ended on web-01 (eth0:80)
+Time: 2026-11-28 01:20:45 UTC
+Duration: 20s | peak 902 SYN/s | max sources 404
+```
+
+## Features
+
+| | |
+|---|---|
+| 🔍 **Detection** | Sliding-window analysis of SYN rate, half-open ratio and source dispersion |
+| 📡 **Four input modes** | safe simulation · `.pcap` replay · `.pcap` export for Wireshark · live interface capture |
+| 🔔 **Alerting** | Telegram messages on attack **start** and **end** only (no alert spam) |
+| 📊 **SIEM-ready logs** | JSON Lines for Wazuh / Elastic / Splunk, mapped to MITRE ATT&CK T1498.001 |
+| 🛡️ **Mitigation** | Linux `nftables` (automatic, own table, one-command undo) · macOS `pf` and Windows Firewall rules generated |
+| ⚙️ **Runs as a service** | `systemd` (Linux) and `launchd` (macOS) installers with least-privilege hardening |
+| 📝 **Incident report** | Markdown report with summary, timeline and mitigation trail |
+| ✅ **Tested** | 17 tests, CI on Linux, macOS and Windows with Python 3.9 and 3.12 |
+
+> **Scope:** this is a *defensive* tool. Simulation and pcap export create
+> packets in memory or in a file and never send them on a network. Run live
+> capture and mitigation only on systems you own.
 
 ---
 
-## Background: what a SYN flood is and how to defend against it
+## Background: what a SYN flood is
 
 ### How a TCP connection starts
 
-Every time you open a website, play an online game or call an API, your device
-and the server start with a **three-way handshake**:
+Every website visit, game session or API call starts with a **three-way handshake**:
 
 ```
  Client                         Server
    │ ──── SYN ──────────────────▶ │   "I want to connect"
-   │ ◀─── SYN-ACK ─────────────── │   "OK, I'm ready"   ← server reserves memory
-   │ ──── ACK ──────────────────▶ │   "Let's go"        ← connection established
+   │ ◀─── SYN-ACK ─────────────── │   "OK"     ← server reserves a slot
+   │ ──── ACK ──────────────────▶ │   "Go"     ← connection established
 ```
 
-The key detail is the second step. When the server receives a SYN, it
-**reserves a slot in its connection table** and waits for the final ACK. Until
-that ACK arrives, the connection is *half-open*.
+After the SYN arrives, the server **reserves memory for the connection** and
+waits for the final ACK. Until then the connection is *half-open*.
 
 ### The attack
 
-A **SYN flood** abuses that waiting period. The attacker sends thousands of
-SYN packets per second and never sends the final ACK, often from spoofed source
-IPs. Each SYN takes up a slot, the table fills, and **legitimate users can no
-longer connect**. The server hasn't been broken into and may not even crash.
-It's just too busy holding fake half-open connections to serve anyone real.
+A **SYN flood** sends thousands of SYNs per second and never completes the
+handshake, often from spoofed IPs. The server's connection table fills with
+half-open entries and **real users can't connect**. Nothing is broken into and
+no data is stolen. Availability is what gets taken away. That makes it a
+**DoS** (*Denial of Service*) attack, and a **DDoS** when it comes from many
+machines at once.
 
-This is a **DoS** (*Denial of Service*) attack: the goal is to take availability
-away, not to steal data. When it comes from many machines at once (botnets,
-spoofed sources) it becomes a **DDoS** (*Distributed* DoS).
-
-| Who gets hit | Typical impact |
+| Target | Impact |
 |---|---|
-| Web sites, online shops | Customers can't reach the site, so revenue is lost |
-| Game servers | Players get disconnected or can't join |
-| APIs, banking and payment services | Dependent apps and transactions fail |
-| Critical infrastructure | Service outages with real-world consequences |
+| Web sites and online shops | customers can't reach the site, revenue is lost |
+| Game servers | players are disconnected |
+| APIs, banking and payment services | dependent apps and transactions fail |
+| Critical infrastructure | outages with real-world consequences |
 
-### How to defend
+### Where this tool fits
 
-Defence comes in layers. This project covers the first two:
-
-1. **Detection:** notice the attack quickly and reliably, without false alarms.
-2. **Automatic mitigation:** apply a firewall rule that starves the flood while
-   real users keep their established connections.
-3. *(Beyond this project)* SYN cookies in the OS kernel, load balancers,
-   upstream scrubbing by your ISP or CDN.
+Modern kernels already have **SYN cookies**, and large services sit behind
+CDNs and scrubbing centres. What's often missing is **visibility**: knowing an
+attack is happening, how big it is, where it comes from, and having a record of
+it. That's a SOC analyst's job, and this sensor automates it.
 
 ---
 
 ## How detection works
 
-One metric alone causes false alarms. A busy shop on a sale day also gets lots
-of SYNs. The detector combines **three signals**:
+One metric alone gives false alarms: a shop on sale day also gets a lot of SYNs.
+The detector combines three signals per time window:
 
-| Signal | Healthy traffic | During a SYN flood |
+| Signal | Healthy | SYN flood |
 |---|---|---|
-| **SYN rate** (SYN/s) | close to baseline | far above baseline |
+| **SYN rate** (SYN/s) | near baseline | far above baseline |
 | **Half-open ratio** (SYNs never answered by a SYN-ACK) | ~0% | close to 100% |
-| **Source dispersion** (distinct source IPs) | normal client count | hundreds of (spoofed) IPs |
+| **Source dispersion** (distinct source IPs) | normal client count | hundreds (spoofed) |
 
-A time window is flagged as an attack **only if the rate AND the half-open ratio
-both cross their thresholds**, so heavy but healthy traffic isn't mistaken for an
-attack. Source count is reported as context, which means a flood from a single
-source is caught too.
+A window is flagged **only if the rate AND the half-open ratio both cross
+their thresholds**. Busy but healthy traffic completes its handshakes, so it
+isn't mistaken for an attack. Source count is reported as context, which means a
+single-source flood is still caught.
 
-Detection is **driven by packet timestamps, not the wall clock**, so the exact
-same engine works on synthetic traffic, a replayed capture file, or live traffic.
+Detection is **driven by packet timestamps, not the wall clock**, so the same
+engine gives identical results on simulated traffic, a replayed capture or live
+traffic.
 
 ---
 
-## Install & test on your own computer
-
-The detector, simulator, reports and demo use **only the Python standard
-library**, so they run the same way on Windows, macOS and Linux. You only need
-**Python 3.9+**.
-
-**1. Install Python** (if needed) from [python.org/downloads](https://www.python.org/downloads/).
-On Windows, tick **"Add Python to PATH"** during installation.
-
-**2. Download the project:**
+## Quick start
 
 ```bash
 git clone https://github.com/nemrebayraktar/syn-flood-detector.git
 cd syn-flood-detector
+pip install -e ".[live]"      # ".[live]" adds scapy for pcap + live capture
+syn-flood-detector demo       # safe: simulated attack, no root, no network
 ```
 
-(No git? Use the green **Code → Download ZIP** button on GitHub and unzip it.)
+## Commands
 
-**3. Install:**
+| Command | What it does | Root? |
+|---|---|---|
+| `syn-flood-detector demo` | Simulated normal → attack → recovery scenario | no |
+| `syn-flood-detector simulate --pcap attack.pcap` | Export that scenario as a real `.pcap` for Wireshark | no |
+| `syn-flood-detector replay capture.pcap` | Analyse any `.pcap` / `.pcapng` capture | no |
+| `syn-flood-detector monitor --iface eth0 --port 80` | Watch a live interface | **yes** |
+
+Useful options (all commands): `--rate-threshold`, `--half-open-threshold`,
+`--window`, `--log-file events.jsonl`, `--telegram`, `--live-mitigate`,
+`--platform`. For simulations: `--attack-rate`, `--attack-sources`,
+`--attack-seconds`, `--port`. Run any command with `--help`.
+
+### Experiments
 
 ```bash
-pip install -e .
+syn-flood-detector demo --attack-rate 120                     # low-and-slow attack: missed
+syn-flood-detector demo --attack-rate 120 --rate-threshold 60 # tuned: caught
+syn-flood-detector demo --rate-threshold 20                   # too sensitive: false positives
+syn-flood-detector demo --attack-sources 1                    # single source: still caught
+syn-flood-detector demo --platform windows                    # see the Windows rule
 ```
-
-**4. Run the demo. It's completely safe:**
-
-```bash
-syn-flood-detector demo
-```
-
-It generates traffic *inside the program* (normal → attack → recovery), runs
-detection and writes reports to `./reports/`. **No packets are sent anywhere and
-no admin rights are needed.** You're watching the sensor catch a simulated flood.
-
-Example output:
-
-```
-Platform: windows  (mitigation mode: dry-run)
-  [clean ]      25 SYN/s  half-open   2%  src  118  #
-  [ATTACK]     901 SYN/s  half-open  98%  src  400  #############################
-  [clean ]      25 SYN/s  half-open   1%  src  118  #
-
-Detected 4 attack window(s); 4 mitigation action(s).
-Reports written to: reports/incident.json, reports/incident_report.md
-```
-
-Open `reports/incident_report.md` to see the incident report: summary,
-timeline, before/after metrics and the mitigation trail.
 
 ---
 
-## Cross-platform mitigation
+## Running it for real
 
-The tool detects your operating system and generates the matching firewall rule:
+| Guide | |
+|---|---|
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Install as a service on Linux / macOS / Windows, Telegram setup, SIEM integration |
+| [docs/LAB.md](docs/LAB.md) | Four-level testing guide, from simulation to an isolated VM attack lab |
 
-| OS | Firewall | Mitigation strategy |
-|---|---|---|
-| Linux | `nftables` | rate-limit new SYNs to the protected port |
-| macOS | `pf` | rate-limit new connections per source |
-| Windows | Windows Firewall (PowerShell) | block the worst offending source IP (Windows has no native SYN rate-limit) |
-
-To preview the rule for another OS:
+Linux server in one command:
 
 ```bash
-syn-flood-detector demo --platform windows   # or: darwin (macOS), linux
+sudo ./deploy/install-linux.sh
+journalctl -u syn-flood-detector -f
 ```
 
-By default everything runs in **dry-run** mode: the command is printed, never
-executed. Real enforcement (`--live-mitigate`) is opt-in, currently Linux-only,
-and meant for a lab host you own.
+### Mitigation per platform
 
-### Tuning thresholds
+| OS | Firewall | Strategy | Automatic? |
+|---|---|---|---|
+| Linux | `nftables` | rate-limit new SYNs to the port, in its own table | ✅ with `--live-mitigate` |
+| macOS | `pf` | move sources over the connection-rate limit into a block table | rule generated |
+| Windows | Windows Firewall | block the worst offending source IP | rule generated |
 
-```bash
-syn-flood-detector demo --window 5 --rate-threshold 150 --half-open-threshold 0.80
-```
+Linux rules never touch your existing firewall. Remove them with
+`sudo nft delete table inet syn_flood_detector`.
 
 ---
 
 ## Architecture
 
 ```
- traffic source           detection            response             output
- ┌──────────────┐ PacketEvent ┌───────────┐ WindowStats ┌────────────┐
- │ simulator    │ ──────────▶ │ detector  │ ──────────▶ │ responder  │
- │ (or capture  │             │ (sliding  │             │ dry-run /  │
- │  file / live)│             │  window)  │             │ OS firewall│
- └──────────────┘             └───────────┘             └─────┬──────┘
-                                    │                         │
-                                    ▼                         ▼
-                                report.py ──▶ incident.json + incident_report.md
+  sources.py / simulator.py        detector.py              cli.py pipeline
+ ┌────────────────────────┐  PacketEvent  ┌───────────┐  WindowStats  ┌─────────────────┐
+ │ live interface (scapy) │ ────────────▶ │ sliding-  │ ────────────▶ │ responder.py    │ firewall
+ │ .pcap replay           │               │ window    │               │ alerts.py       │ Telegram, JSONL
+ │ simulator (in memory)  │               │ verdict   │               │ report.py       │ incident report
+ └────────────────────────┘               └───────────┘               └─────────────────┘
 ```
 
 | Module | Responsibility |
 |---|---|
 | `events.py` | `PacketEvent`, the only data model the engine sees |
 | `detector.py` | sliding-window statistics and the attack verdict |
-| `simulator.py` | deterministic synthetic lab traffic |
-| `responder.py` | OS-aware mitigation (dry-run / live) |
-| `report.py` | JSON event log and Markdown incident report |
-| `cli.py` | command-line entry point |
+| `sources.py` | live capture, pcap read/write (optional scapy) |
+| `simulator.py` | deterministic synthetic traffic |
+| `alerts.py` | start/end state machine, Telegram, JSONL logger |
+| `responder.py` | OS-aware mitigation (dry-run / live nftables) |
+| `report.py` | JSON and Markdown incident report |
+| `cli.py` | commands and the shared pipeline |
+| `deploy/` | systemd unit, launchd plist, install/uninstall scripts |
 
-Each module can be tested on its own.
+The core engine uses **only the Python standard library**. `scapy` is needed
+only for pcap and live capture.
 
 ---
 
-## Running the tests
+## Development
 
 ```bash
-pip install -e ".[dev]"
+pip install -e ".[dev,live]"
 pytest -q
 ```
 
-CI runs the test suite and a demo smoke test on Python 3.9, 3.11 and 3.12 for
-every push.
-
----
-
 ## Roadmap
 
-- [ ] Replay real `.pcap` capture files (via `scapy`)
-- [ ] Live capture mode for lab use
-- [ ] Live mitigation for macOS (`pf`) and Windows
-- [ ] Per-source rate limiting in addition to the global limit
-- [ ] Live dashboard / Prometheus metrics for a mini-SOC
-- [ ] Map detections to MITRE ATT&CK **T1498 (Network Denial of Service)**
+- [ ] Automatic mitigation for macOS (`pf`) and Windows
+- [ ] Adaptive baseline (learn normal traffic instead of a fixed threshold)
+- [ ] Per-source rate limiting
+- [ ] Prometheus `/metrics` endpoint and a Grafana dashboard
+- [ ] Detection of other floods (UDP, ICMP, ACK)
 
 ## License
 
 MIT, see [LICENSE](LICENSE).
+
+**Author:** Necdet Emre Bayraktar

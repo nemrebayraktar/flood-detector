@@ -35,6 +35,7 @@ class ScenarioConfig:
     attack_completion_rate: float = 0.02  # fraction of flood SYNs that complete
 
     seed: int = 1337
+    start_ts: float = 0.0   # epoch seconds of the first packet (0 = deterministic)
 
 
 def _rand_client_ip(rng: random.Random) -> str:
@@ -52,7 +53,7 @@ def generate(config: ScenarioConfig | None = None) -> List[PacketEvent]:
     cfg = config or ScenarioConfig()
     rng = random.Random(cfg.seed)
     events: List[PacketEvent] = []
-    t = 0.0
+    t = float(cfg.start_ts)
 
     # Pre-generate the spoofed source pool once.
     spoof_pool = [

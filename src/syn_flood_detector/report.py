@@ -20,6 +20,10 @@ def _fmt_ts(ts: float) -> str:
     return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%H:%M:%S")
 
 
+def _fmt_dt(ts: float) -> str:
+    return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+
+
 def build_json_log(windows: List[WindowStats], actions: List[MitigationAction]) -> str:
     payload = {
         "windows": [asdict(w) for w in windows],
@@ -58,7 +62,7 @@ def build_markdown_report(
         last = attack_windows[-1]
         lines.append(
             f"A SYN-flood pattern was detected between "
-            f"`{_fmt_ts(first.window_start)}` and `{_fmt_ts(last.window_end)}` UTC."
+            f"`{_fmt_dt(first.window_start)}` and `{_fmt_dt(last.window_end)}` UTC."
         )
         lines.append("")
         lines.append(f"- Baseline SYN rate (clean windows): **{baseline_rate:.0f}/s**")

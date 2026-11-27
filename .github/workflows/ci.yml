@@ -7,18 +7,32 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    name: ${{ matrix.os }} / Python ${{ matrix.python-version }}
+    runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
-        python-version: ["3.9", "3.11", "3.12"]
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python-version: ["3.9", "3.12"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install
-        run: pip install -e ".[dev]"
+        run: pip install -e ".[dev,live]"
       - name: Run tests
         run: pytest -q
       - name: Smoke-test the demo
-        run: syn-flood-detector demo --out /tmp/reports
+        run: syn-flood-detector demo --out ci-reports
+      - name: Smoke-test pcap export + replay
+        run: |
+          syn-flood-detector simulate --pcap ci.pcap
+          syn-flood-detector replay ci.pcap --out ci-replay
+
+  shellcheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lint deployment scripts
+        run: shellcheck deploy/*.sh

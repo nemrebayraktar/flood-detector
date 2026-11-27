@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  macOS launchd daemon: runs the sensor in the background and starts at boot.
+  Install with:  sudo ./deploy/install-macos.sh
+  Logs:          tail -f /usr/local/var/log/syn-flood-detector/sensor.log
+  Note: macOS live mitigation is not automated yet; the sensor detects, logs
+  and alerts, and the report shows the pf rule to apply.
+-->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.nemrebayraktar.syn-flood-detector</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/local/opt/syn-flood-detector/run.sh</string>
+    </array>
+
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+
+    <key>StandardOutPath</key>
+    <string>/usr/local/var/log/syn-flood-detector/sensor.log</string>
+    <key>StandardErrorPath</key>
+    <string>/usr/local/var/log/syn-flood-detector/sensor.err.log</string>
+</dict>
+</plist>

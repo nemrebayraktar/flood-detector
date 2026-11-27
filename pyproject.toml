@@ -1,6 +1,6 @@
 [project]
 name = "syn-flood-detector"
-version = "0.1.0"
+version = "0.2.0"
 description = "Lightweight SYN-flood / volumetric DoS detection sensor with cross-platform firewall mitigation (Linux, macOS, Windows)."
 readme = "README.md"
 requires-python = ">=3.9"

@@ -14,7 +14,7 @@ SYN = "S"
 ACK = "A"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class PacketEvent:
     """A minimal, transport-agnostic view of one observed TCP packet."""
 

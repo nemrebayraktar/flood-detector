@@ -29,7 +29,7 @@ from typing import Deque, Dict, List, Optional
 from .events import PacketEvent
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class WindowStats:
     """Metrics computed over one sliding window, plus the verdict."""
 

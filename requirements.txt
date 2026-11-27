@@ -1,4 +1,6 @@
-# Core sensor has ZERO runtime dependencies (standard library only).
-# Optional extras:
-scapy>=2.5    ; extra == "live"   # live packet capture (needs root)
-pytest>=7     ; extra == "dev"    # test suite
+# The core sensor has ZERO runtime dependencies (standard library only).
+# Install with extras instead of this file:
+#   pip install -e .             # demo only
+#   pip install -e ".[live]"     # + scapy: pcap replay/export and live capture
+#   pip install -e ".[dev,live]" # + pytest for development
+scapy>=2.5
