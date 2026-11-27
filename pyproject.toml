@@ -1,0 +1,27 @@
+[project]
+name = "syn-flood-detector"
+version = "0.1.0"
+description = "Lightweight SYN-flood / volumetric DoS detection sensor with cross-platform firewall mitigation (Linux, macOS, Windows)."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Necdet Emre Bayraktar" }]
+keywords = ["security", "soc", "ddos", "dos", "syn-flood", "ids", "blue-team", "nftables"]
+dependencies = []
+
+[project.optional-dependencies]
+live = ["scapy>=2.5"]
+dev = ["pytest>=7"]
+
+[project.scripts]
+syn-flood-detector = "syn_flood_detector.cli:main"
+
+[project.urls]
+Repository = "https://github.com/nemrebayraktar/syn-sentinel-detector"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]

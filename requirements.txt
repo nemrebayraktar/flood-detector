@@ -1,0 +1,4 @@
+# Core sensor has ZERO runtime dependencies (standard library only).
+# Optional extras:
+scapy>=2.5    ; extra == "live"   # live packet capture (needs root)
+pytest>=7     ; extra == "dev"    # test suite
