@@ -15,7 +15,9 @@ The import is done lazily so the rest of the tool works without it.
 
 from __future__ import annotations
 
-from typing import Callable, Iterable, List, Optional
+import threading
+import time
+from typing import Callable, Iterable, List, Optional, Set
 
 from .events import PacketEvent
 
@@ -89,18 +91,65 @@ def pcap_events(path: str, port: Optional[int] = None) -> List[PacketEvent]:
     return events
 
 
+def local_addresses(iface: Optional[str] = None) -> Set[str]:
+    """IP addresses that belong to this machine (IPv4 of the interface + IPv6)."""
+    scapy = _scapy()
+    addrs: Set[str] = set()
+    try:
+        addrs.add(str(scapy.get_if_addr(iface or scapy.conf.iface)))
+    except Exception:
+        pass
+    try:
+        for addr, _scope, _ifc in scapy.in6_getifaddr():
+            addrs.add(str(addr).split("%")[0])
+    except Exception:
+        pass
+    addrs.discard("0.0.0.0")
+    addrs.discard("")
+    return addrs
+
+
+def is_inbound(ev: PacketEvent, local: Set[str]) -> bool:
+    """True for handshakes someone else starts with THIS machine.
+
+    A SYN counts when it is addressed to us; a SYN-ACK counts when we send it
+    (we're answering). Connections this machine opens to the internet are
+    ignored, so a busy laptop never mistakes its own browsing for a flood.
+    """
+    if ev.flags == "SA":
+        return ev.src_ip in local
+    return ev.dst_ip in local
+
+
 def live_events(
     iface: Optional[str] = None,
     port: Optional[int] = None,
     duration: Optional[float] = None,
     on_event: Optional[Callable[[PacketEvent], None]] = None,
+    on_tick: Optional[Callable[[float], None]] = None,
+    tick_interval: float = 1.0,
 ) -> None:
     """Sniff an interface and call on_event(PacketEvent) for every SYN / SYN-ACK.
 
+    on_tick(now) is called about every tick_interval seconds from a helper
+    thread, so windows can close on the clock while the line is quiet.
     Blocks until `duration` seconds pass (or forever if None / Ctrl+C).
     Requires root/admin privileges to open the interface.
     """
     scapy = _scapy()
+    stop = threading.Event()
+    if on_tick is not None:
+        def _ticker() -> None:
+            while not stop.wait(tick_interval):
+                on_tick(time.time())
+        threading.Thread(target=_ticker, daemon=True).start()
+    try:
+        _sniff(scapy, iface, port, duration, on_event)
+    finally:
+        stop.set()
+
+
+def _sniff(scapy, iface, port, duration, on_event) -> None:
 
     def _handle(pkt) -> None:
         ev = packet_to_event(pkt)

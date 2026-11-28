@@ -18,7 +18,7 @@ Platform: linux  (mitigation mode: LIVE)
   [ATTACK]     901 SYN/s  half-open  98%  src  400  #############################
 
 🔴 SYN flood detected on web-01 (eth0:80)
-Time: 2026-11-28 01:20:25 UTC
+Time: 2026-11-28 01:20:25 (UTC+03:00)
 Rate: 901 SYN/s | half-open 98%
 Sources: 400 (top: 185.54.125.59)
 
@@ -26,7 +26,7 @@ Sources: 400 (top: 185.54.125.59)
   [clean ]      25 SYN/s  half-open   1%  src  118  #
 
 🟢 SYN flood ended on web-01 (eth0:80)
-Time: 2026-11-28 01:20:45 UTC
+Time: 2026-11-28 01:20:45 (UTC+03:00)
 Duration: 20s | peak 902 SYN/s | max sources 404
 ```
 
@@ -41,7 +41,7 @@ Duration: 20s | peak 902 SYN/s | max sources 404
 | 🛡️ **Mitigation** | Linux `nftables` (automatic, own table, one-command undo) · macOS `pf` and Windows Firewall rules generated |
 | ⚙️ **Runs as a service** | `systemd` (Linux) and `launchd` (macOS) installers with least-privilege hardening |
 | 📝 **Incident report** | Markdown report with summary, timeline and mitigation trail |
-| ✅ **Tested** | 17 tests, CI on Linux, macOS and Windows with Python 3.9 and 3.12 |
+| ✅ **Tested** | 24 tests, CI on Linux, macOS and Windows with Python 3.9 and 3.12 |
 
 > **Scope:** this is a *defensive* tool. Simulation and pcap export create
 > packets in memory or in a file and never send them on a network. Run live
@@ -108,7 +108,14 @@ single-source flood is still caught.
 
 Detection is **driven by packet timestamps, not the wall clock**, so the same
 engine gives identical results on simulated traffic, a replayed capture or live
-traffic.
+traffic. In live mode a clock tick also closes windows while the line is quiet,
+so the sensor reports `idle` instead of going silent.
+
+In `monitor` mode only **inbound** handshakes count: SYNs addressed to this
+machine and the SYN-ACKs it sends back. Connections the machine opens itself
+are ignored, so a busy workstation doesn't mistake its own browsing for an
+attack (`--all-directions` counts both). Reports and alerts use local time with
+the UTC offset; the JSON log keeps raw epoch timestamps.
 
 ---
 
@@ -132,7 +139,7 @@ syn-flood-detector demo       # safe: simulated attack, no root, no network
 
 Useful options (all commands): `--rate-threshold`, `--half-open-threshold`,
 `--window`, `--log-file events.jsonl`, `--telegram`, `--live-mitigate`,
-`--platform`. For simulations: `--attack-rate`, `--attack-sources`,
+`--platform`; `monitor` also takes `--iface`, `--duration` and `--all-directions`. For simulations: `--attack-rate`, `--attack-sources`,
 `--attack-seconds`, `--port`. Run any command with `--help`.
 
 ### Experiments

@@ -1,0 +1,31 @@
+{
+  "windows": [
+    {
+      "window_start": 1795888344.9471815,
+      "window_end": 1795888349.9480503,
+      "syn_count": 0,
+      "syn_ack_count": 0,
+      "syn_rate": 0.0,
+      "half_open_ratio": 0.0,
+      "unique_sources": 0,
+      "top_source": null,
+      "top_source_share": 0.0,
+      "is_attack": false,
+      "ratio_valid": false
+    },
+    {
+      "window_start": 1795888349.9480503,
+      "window_end": 1795888354.9497147,
+      "syn_count": 0,
+      "syn_ack_count": 0,
+      "syn_rate": 0.0,
+      "half_open_ratio": 0.0,
+      "unique_sources": 0,
+      "top_source": null,
+      "top_source_share": 0.0,
+      "is_attack": false,
+      "ratio_valid": false
+    }
+  ],
+  "mitigations": []
+}

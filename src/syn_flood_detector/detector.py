@@ -43,6 +43,9 @@ class WindowStats:
     top_source: Optional[str]
     top_source_share: float
     is_attack: bool
+    # False when the window had too few SYNs to judge the half-open ratio;
+    # displays show "-" instead of a misleading 0%.
+    ratio_valid: bool = True
 
 
 @dataclass
@@ -64,6 +67,7 @@ class SynFloodDetector:
 
     config: DetectorConfig = field(default_factory=DetectorConfig)
     _buffer: Deque[PacketEvent] = field(default_factory=deque, init=False)
+    _last_end: Optional[float] = field(default=None, init=False)
 
     def update(self, event: PacketEvent) -> Optional[WindowStats]:
         """Add one event. Returns WindowStats when a window closes, else None.
@@ -78,17 +82,42 @@ class SynFloodDetector:
             return None
         return self._close_window(window_end=event.ts)
 
+    def tick(self, now: float) -> Optional[WindowStats]:
+        """Close a window on the clock instead of on a packet (live mode).
+
+        Packet-driven windows never close while the line is quiet, so a live
+        sensor would print nothing for minutes. tick() is called about once a
+        second with the current time: it closes the open window once it is
+        window_seconds old, or emits an empty "idle" window if no packet
+        arrived at all during the last window_seconds.
+        """
+        size = self.config.window_seconds
+        if self._buffer:
+            if now - self._buffer[0].ts >= size:
+                return self._close_window(window_end=now)
+            return None
+        if self._last_end is None:
+            # First tick: start the clock now, don't report time we never watched.
+            self._last_end = now
+            return None
+        if now - self._last_end >= size:
+            return self._close_window(window_end=now, window_start=self._last_end)
+        return None
+
     def flush(self) -> Optional[WindowStats]:
         """Close whatever remains in the buffer (call once at end of stream)."""
         if not self._buffer:
             return None
         return self._close_window(window_end=self._buffer[-1].ts)
 
-    def _close_window(self, window_end: float) -> WindowStats:
+    def _close_window(self, window_end: float,
+                      window_start: Optional[float] = None) -> WindowStats:
         events = list(self._buffer)
         self._buffer.clear()
+        self._last_end = window_end
 
-        window_start = events[0].ts
+        if window_start is None:
+            window_start = events[0].ts
         span = max(window_end - window_start, 1e-9)
 
         syns = [e for e in events if e.is_syn]
@@ -97,7 +126,8 @@ class SynFloodDetector:
         syn_ack_count = len(syn_acks)
 
         syn_rate = syn_count / span
-        if syn_count >= self.config.min_syns_for_ratio:
+        ratio_valid = syn_count >= self.config.min_syns_for_ratio
+        if ratio_valid:
             half_open_ratio = 1.0 - min(syn_ack_count / syn_count, 1.0)
         else:
             half_open_ratio = 0.0
@@ -128,6 +158,7 @@ class SynFloodDetector:
             top_source=top_source,
             top_source_share=top_source_share,
             is_attack=is_attack,
+            ratio_valid=ratio_valid,
         )
 
 

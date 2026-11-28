@@ -9,19 +9,27 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict
-from datetime import datetime, timezone
-from typing import List
+from typing import List, Optional
 
 from .detector import WindowStats
 from .responder import MitigationAction
+from .timeutil import fmt_datetime, fmt_time, utc_offset
 
 
-def _fmt_ts(ts: float) -> str:
-    return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%H:%M:%S")
+_fmt_ts = fmt_time
+_fmt_dt = fmt_datetime
 
 
-def _fmt_dt(ts: float) -> str:
-    return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+def _ratio(w: WindowStats) -> str:
+    return f"{w.half_open_ratio:.0%}" if w.ratio_valid else "–"
+
+
+def _verdict(w: WindowStats) -> str:
+    if w.is_attack:
+        return "🔴 ATTACK"
+    if w.syn_count == 0:
+        return "⚪ idle"
+    return "🟢 clean"
 
 
 def build_json_log(windows: List[WindowStats], actions: List[MitigationAction]) -> str:
@@ -36,24 +44,31 @@ def build_markdown_report(
     windows: List[WindowStats],
     actions: List[MitigationAction],
     service: str,
+    total_windows: Optional[int] = None,
 ) -> str:
+    """Render the incident report. Times are the machine's local time.
+
+    total_windows: how many windows the run produced in total, when `windows`
+    holds only the most recent ones (long-running monitors keep a bounded
+    history; the JSON Lines log has the full record).
+    """
     attack_windows = [w for w in windows if w.is_attack]
-    clean_windows = [w for w in windows if not w.is_attack]
+    busy_clean = [w for w in windows if not w.is_attack and w.syn_count > 0]
+    tz = utc_offset(windows[0].window_start) if windows else "UTC"
 
     peak_rate = max((w.syn_rate for w in windows), default=0.0)
     baseline_rate = (
-        sum(w.syn_rate for w in clean_windows) / len(clean_windows)
-        if clean_windows
-        else 0.0
+        sum(w.syn_rate for w in busy_clean) / len(busy_clean) if busy_clean else 0.0
     )
 
     lines: List[str] = []
     lines.append("# SYN Flood Detector Incident Report")
     lines.append("")
     lines.append(f"**Protected service:** `{service}`  ")
-    lines.append(f"**Windows analysed:** {len(windows)}  ")
+    lines.append(f"**Windows analysed:** {total_windows or len(windows)}  ")
     lines.append(f"**Attack windows detected:** {len(attack_windows)}  ")
     lines.append(f"**Mitigations triggered:** {len(actions)}  ")
+    lines.append(f"**Times:** local time ({tz})  ")
     lines.append("")
 
     lines.append("## Summary")
@@ -62,10 +77,10 @@ def build_markdown_report(
         last = attack_windows[-1]
         lines.append(
             f"A SYN-flood pattern was detected between "
-            f"`{_fmt_dt(first.window_start)}` and `{_fmt_dt(last.window_end)}` UTC."
+            f"`{_fmt_dt(first.window_start)}` and `{_fmt_dt(last.window_end)}` ({tz})."
         )
         lines.append("")
-        lines.append(f"- Baseline SYN rate (clean windows): **{baseline_rate:.0f}/s**")
+        lines.append(f"- Baseline SYN rate (clean windows with traffic): **{baseline_rate:.0f}/s**")
         lines.append(f"- Peak SYN rate during attack: **{peak_rate:.0f}/s**")
         lines.append(
             f"- Peak half-open ratio: "
@@ -81,15 +96,25 @@ def build_markdown_report(
 
     lines.append("## Timeline")
     lines.append("")
-    lines.append("| Window (UTC) | SYN/s | Half-open | Sources | Verdict |")
+    if total_windows and total_windows > len(windows):
+        lines.append(
+            f"_Showing the last {len(windows)} of {total_windows} windows; "
+            f"the JSON Lines log has all of them._"
+        )
+        lines.append("")
+    lines.append(f"| Window ({tz}) | SYN/s | Half-open | Sources | Verdict |")
     lines.append("|---|---:|---:|---:|---|")
     for w in windows:
-        verdict = "🔴 ATTACK" if w.is_attack else "🟢 clean"
         lines.append(
             f"| {_fmt_ts(w.window_start)}–{_fmt_ts(w.window_end)} "
-            f"| {w.syn_rate:.0f} | {w.half_open_ratio:.0%} "
-            f"| {w.unique_sources} | {verdict} |"
+            f"| {w.syn_rate:.0f} | {_ratio(w)} "
+            f"| {w.unique_sources} | {_verdict(w)} |"
         )
+    lines.append("")
+    lines.append(
+        "_Half-open “–” means the window had too few SYNs (under 20) to judge "
+        "the ratio._"
+    )
     lines.append("")
 
     lines.append("## Mitigation trail")

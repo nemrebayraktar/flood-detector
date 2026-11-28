@@ -13,10 +13,12 @@ from __future__ import annotations
 
 import argparse
 import sys
+import threading
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Optional
+from typing import Deque, Optional
 
 from .alerts import AlertManager, ConsoleNotifier, JsonlLogger, TelegramNotifier
 from .detector import DetectorConfig, SynFloodDetector, WindowStats
@@ -28,6 +30,11 @@ from .simulator import ScenarioConfig, generate
 # --------------------------------------------------------------------------- #
 # Shared pipeline
 # --------------------------------------------------------------------------- #
+# A long-running monitor closes a window every few seconds forever; the report
+# keeps only the most recent ones (the JSON Lines log keeps everything).
+MAX_REPORT_WINDOWS = 2000
+
+
 @dataclass
 class Pipeline:
     """Everything that happens after a detection window closes."""
@@ -37,17 +44,26 @@ class Pipeline:
     alerts: AlertManager
     jsonl: Optional[JsonlLogger] = None
     quiet: bool = False
-    windows: List[WindowStats] = field(default_factory=list)
+    windows: Deque[WindowStats] = field(
+        default_factory=lambda: deque(maxlen=MAX_REPORT_WINDOWS))
+    total_windows: int = 0
 
     def handle(self, w: WindowStats) -> None:
         self.windows.append(w)
+        self.total_windows += 1
+        idle = w.syn_count == 0 and not w.is_attack
         if not self.quiet:
-            tag = "ATTACK" if w.is_attack else "clean "
-            bar = "#" * min(int(w.syn_rate / 20), 50)
-            print(f"  [{tag}] {w.syn_rate:7.0f} SYN/s  "
-                  f"half-open {w.half_open_ratio:4.0%}  "
-                  f"src {w.unique_sources:4d}  {bar}", flush=True)
-        if self.jsonl is not None:
+            if idle:
+                print("  [idle  ]       0 SYN/s  no connection attempts seen",
+                      flush=True)
+            else:
+                tag = "ATTACK" if w.is_attack else "clean "
+                bar = "#" * min(int(w.syn_rate / 20), 50)
+                ratio = f"{w.half_open_ratio:4.0%}" if w.ratio_valid else "   –"
+                print(f"  [{tag}] {w.syn_rate:7.0f} SYN/s  "
+                      f"half-open {ratio}  "
+                      f"src {w.unique_sources:4d}  {bar}", flush=True)
+        if self.jsonl is not None and not idle:
             self.jsonl.log_window(w)
         if w.is_attack:
             self.responder.mitigate(w)
@@ -58,14 +74,16 @@ class Pipeline:
         out_dir.mkdir(parents=True, exist_ok=True)
         json_path = out_dir / "incident.json"
         md_path = out_dir / "incident_report.md"
-        json_path.write_text(build_json_log(self.windows, self.responder.actions),
+        windows = list(self.windows)
+        json_path.write_text(build_json_log(windows, self.responder.actions),
                              encoding="utf-8")
         md_path.write_text(
-            build_markdown_report(self.windows, self.responder.actions, self.service),
+            build_markdown_report(windows, self.responder.actions, self.service,
+                                  total_windows=self.total_windows),
             encoding="utf-8",
         )
-        n_attack = sum(1 for w in self.windows if w.is_attack)
-        print(f"\nAnalysed {len(self.windows)} window(s): {n_attack} attack window(s), "
+        n_attack = sum(1 for w in windows if w.is_attack)
+        print(f"\nAnalysed {self.total_windows} window(s): {n_attack} attack window(s), "
               f"{len(self.responder.actions)} mitigation action(s), "
               f"{len(self.alerts.incidents)} incident(s).")
         print(f"Reports written to:\n  {json_path}\n  {md_path}")
@@ -172,32 +190,58 @@ def cmd_replay(args) -> int:
 
 
 def cmd_monitor(args) -> int:
-    from .sources import live_events
+    from .sources import is_inbound, live_events, local_addresses
 
     detector = _detector(args)
     service = f"{args.iface or 'default-iface'}:" + (str(args.port) if args.port else "all-ports")
     pipe = _pipeline(args, service, args.port)
+
+    local = set()
+    if not args.all_directions:
+        local = local_addresses(args.iface)
+        if not local:
+            print("[warn] Couldn't find this machine's IP addresses; counting "
+                  "handshakes in both directions.", file=sys.stderr)
+    if local:
+        shown = sorted(local, key=lambda a: (":" in a, a))
+        extra = f" (+{len(shown) - 3} more)" if len(shown) > 3 else ""
+        print(f"Counting inbound connection attempts to: {', '.join(shown[:3])}{extra}")
+    else:
+        print("Counting handshakes in both directions (--all-directions).")
     print(f"Monitoring {service} (window = {args.window:g}s). Press Ctrl+C to stop.\n",
           flush=True)
 
+    # Packets arrive on the capture thread, clock ticks on a helper thread.
+    lock = threading.Lock()
+
     def on_event(ev) -> None:
-        closed = detector.update(ev)
-        if closed is not None:
-            pipe.handle(closed)
+        if local and not is_inbound(ev, local):
+            return
+        with lock:
+            closed = detector.update(ev)
+            if closed is not None:
+                pipe.handle(closed)
+
+    def on_tick(now: float) -> None:
+        with lock:
+            closed = detector.tick(now)
+            if closed is not None:
+                pipe.handle(closed)
 
     try:
         live_events(iface=args.iface, port=args.port, duration=args.duration,
-                    on_event=on_event)
+                    on_event=on_event, on_tick=on_tick)
     except KeyboardInterrupt:
         print("\nStopping...")
     except PermissionError:
         print("[error] Capturing packets needs root/admin rights. "
               "Try: sudo syn-flood-detector monitor ...", file=sys.stderr)
         return 1
-    tail = detector.flush()
-    if tail is not None:
-        pipe.handle(tail)
-    pipe.write_reports(args.out)
+    with lock:
+        tail = detector.flush()
+        if tail is not None:
+            pipe.handle(tail)
+        pipe.write_reports(args.out)
     return 0
 
 
@@ -274,6 +318,9 @@ def build_parser() -> argparse.ArgumentParser:
                      help="only watch this service port (default: all ports)")
     mon.add_argument("--duration", type=float, default=None,
                      help="stop after N seconds (default: run until Ctrl+C)")
+    mon.add_argument("--all-directions", action="store_true",
+                     help="also count connections this machine opens itself "
+                          "(default: only inbound attempts to this machine)")
     _add_detection_args(mon)
     _add_response_args(mon)
     mon.set_defaults(func=cmd_monitor)

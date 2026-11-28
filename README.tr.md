@@ -80,15 +80,36 @@ syn-flood-detector demo --platform windows                     # Windows kuralı
 ## Canlı izleme (kendi bilgisayarında)
 
 ```bash
-sudo syn-flood-detector monitor --iface en0 --duration 60
+sudo "$(which syn-flood-detector)" monitor --iface en0 --duration 60
 ```
 
-Bu komut ağ kartını 60 saniye boyunca dinler. Normal internet kullanımında tüm
-pencereler `clean` çıkmalı, yani yanlış alarm olmamalı. `--duration`
-vermezsen Ctrl+C'ye basana kadar çalışır.
+Bu komut ağ kartını 60 saniye boyunca dinler. `--duration` vermezsen Ctrl+C'ye
+basana kadar çalışır.
 
-- `sudo: command not found` hatası alırsan (conda ya da sanal ortam kullanıyorsan):
-  `sudo "$(which syn-flood-detector)" monitor --iface en0`
+**Ne görmelisin?** Sensör sadece bilgisayarına **gelen** bağlantı denemelerini
+sayar. Senin internete açtığın bağlantılar (gezinme, güncellemeler) sayılmaz.
+Böylece yoğun bir dizüstü bilgisayar kendi trafiğini saldırı sanmaz. Normal
+bir dizüstünde dışarıdan pek bağlantı gelmediği için çoğu satır `[idle]` çıkar.
+Bu doğru davranış. Her iki yönü de saymak istersen `--all-directions` ekle.
+
+**Gerçek bir bağlantıyla test:** Sensörün çalıştığı Mac'te küçük bir web
+sunucusu başlat, sonra evdeki diğer bilgisayardan ona bağlan:
+
+```bash
+python3 -m http.server 8000      # Mac gelen bağlantılara izin isterse "İzin Ver"
+ipconfig getifaddr en0           # Mac'in yerel IP adresini gösterir
+```
+
+Diğer bilgisayarın tarayıcısında `http://<o adres>:8000` adresini aç ve birkaç
+kez yenile. Sensör `[clean]` satırları gösterir: gerçek el sıkışmalar, yarı-açık
+oranı %0'a yakın, doğru şekilde "sağlıklı" olarak değerlendirildi.
+
+Saatler bilgisayarının yerel saatiyle ve UTC farkıyla gösterilir, örneğin
+`20:46:11 (UTC+03:00)`. Yarı-açık sütununda `–` görürsen o pencerede oranı
+değerlendirmek için yeterli SYN (20'den az) olmadığı anlamına gelir.
+
+- `sudo: command not found` hatası alırsan (conda ya da sanal ortam kullanıyorsan)
+  komutu yukarıdaki gibi `"$(which syn-flood-detector)"` ile çalıştır.
 - Hangi ağ kartını kullandığını öğrenmek için Mac'te
   `route -n get default | grep interface`, Linux'ta `ip route | grep default`
   komutunu çalıştır. Mac'te WiFi genelde `en0`'dır.

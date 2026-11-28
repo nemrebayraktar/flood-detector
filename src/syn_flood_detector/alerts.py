@@ -27,10 +27,10 @@ import sys
 import urllib.parse
 import urllib.request
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
 from typing import List, Optional, Protocol
 
 from .detector import WindowStats
+from .timeutil import fmt_datetime, utc_offset
 
 
 @dataclass
@@ -48,9 +48,7 @@ class Incident:
     max_sources: Optional[int] = None
 
     def to_text(self) -> str:
-        when = datetime.fromtimestamp(self.ts, tz=timezone.utc).strftime(
-            "%Y-%m-%d %H:%M:%S UTC"
-        )
+        when = f"{fmt_datetime(self.ts)} ({utc_offset(self.ts)})"
         if self.kind == "attack_started":
             return (
                 f"🔴 SYN flood detected on {self.host} ({self.service})\n"

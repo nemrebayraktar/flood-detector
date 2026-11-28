@@ -42,22 +42,40 @@ including ones you record yourself.
 
 ---
 
-## Level 3: Live capture on your own computer (safe)
+## Level 3: Live capture on your own computers (safe)
 
-Watch your own traffic and confirm there are **no false alarms**:
+`monitor` counts **inbound** connection attempts, the ones other machines make
+to yours. Connections your own machine opens (browsing, updates) are ignored,
+so a busy laptop never mistakes its own traffic for a flood. Pass
+`--all-directions` to count both.
+
+**Step 1: a quiet baseline.** On a laptop, almost nothing connects *to* you,
+so most windows show `[idle]`. That is correct, and it proves the sensor stays
+silent on normal use.
 
 ```bash
 # macOS
-sudo syn-flood-detector monitor --iface en0 --duration 60
+sudo "$(which syn-flood-detector)" monitor --iface en0 --duration 60
 # Linux
 sudo syn-flood-detector monitor --iface eth0 --duration 60
 ```
 
-Browse the web while it runs. Every window should be `clean`: real connections
-get answered, so the half-open ratio stays near 0%.
+**Step 2: real inbound traffic between two of your own machines.** Start a
+tiny web server on the machine running the sensor, then open it from another
+computer on the same network:
 
-If `sudo` can't find the command (conda / virtualenv installs), use
-`sudo "$(which syn-flood-detector)" monitor ...` instead.
+```bash
+# on the sensor machine (macOS may ask to allow incoming connections: allow)
+python3 -m http.server 8000
+# find its address
+ipconfig getifaddr en0          # macOS
+```
+
+From the other computer, open `http://<that address>:8000` in a browser and
+refresh a few times. The sensor shows `[clean]` windows with real SYNs and a
+half-open ratio near 0%: genuine handshakes, correctly judged healthy.
+
+---
 
 ---
 

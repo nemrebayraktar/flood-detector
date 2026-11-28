@@ -13,4 +13,4 @@ Nothing touches a real network unless you run `monitor` (capture) or pass
 `--live-mitigate` (firewall rules).
 """
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"

@@ -172,6 +172,7 @@ All commands share these options (`syn-flood-detector <command> --help` shows al
 | `--telegram` | off | start/end alerts (needs `SFD_TELEGRAM_*` env vars) |
 | `--live-mitigate` | off | apply firewall rules (Linux) |
 | `--duration` | forever | stop after N seconds (`monitor`) |
+| `--all-directions` | off | also count connections this machine opens itself (`monitor`; default is inbound only) |
 | `--out` | `./reports` | where the Markdown/JSON incident report is written on exit |
 
 **Tuning tip:** run `monitor` for a day without `--live-mitigate`, look at the
