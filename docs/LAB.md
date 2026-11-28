@@ -56,6 +56,9 @@ sudo syn-flood-detector monitor --iface eth0 --duration 60
 Browse the web while it runs. Every window should be `clean`: real connections
 get answered, so the half-open ratio stays near 0%.
 
+If `sudo` can't find the command (conda / virtualenv installs), use
+`sudo "$(which syn-flood-detector)" monitor ...` instead.
+
 ---
 
 ## Level 4: Isolated virtual lab (full attack/defence cycle)

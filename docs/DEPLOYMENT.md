@@ -125,6 +125,13 @@ pip install -e ".[live]"
 sudo syn-flood-detector monitor --iface en0 --port 80
 ```
 
+> **`sudo: syn-flood-detector: command not found`?** You installed it inside a
+> conda or virtual environment that `sudo` doesn't see. Pass the full path:
+> `sudo "$(which syn-flood-detector)" monitor --iface en0`
+>
+> **Which interface?** Run `route -n get default | grep interface`. Wi-Fi is
+> usually `en0`.
+
 ---
 
 ## 5. Windows

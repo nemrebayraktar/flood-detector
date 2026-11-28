@@ -77,6 +77,44 @@ syn-flood-detector demo --rate-threshold 20                    # aşırı hassas
 syn-flood-detector demo --platform windows                     # Windows kuralını gör
 ```
 
+## Canlı izleme (kendi bilgisayarında)
+
+```bash
+sudo syn-flood-detector monitor --iface en0 --duration 60
+```
+
+Bu komut ağ kartını 60 saniye boyunca dinler. Normal internet kullanımında tüm
+pencereler `clean` çıkmalı, yani yanlış alarm olmamalı. `--duration`
+vermezsen Ctrl+C'ye basana kadar çalışır.
+
+- `sudo: command not found` hatası alırsan (conda ya da sanal ortam kullanıyorsan):
+  `sudo "$(which syn-flood-detector)" monitor --iface en0`
+- Hangi ağ kartını kullandığını öğrenmek için Mac'te
+  `route -n get default | grep interface`, Linux'ta `ip route | grep default`
+  komutunu çalıştır. Mac'te WiFi genelde `en0`'dır.
+
+## Telegram alarmı kurulumu (5 dakika)
+
+Her saldırı için iki mesaj gelir: biri başlarken, biri biterken.
+
+1. Telegram'da **@BotFather**'ı aç, `/newbot` yaz ve adımları izle. Sana
+   `123456789:AA...` gibi bir **bot token** verecek.
+2. Yeni botunla bir sohbet aç ve ona herhangi bir mesaj gönder.
+3. Tarayıcıda `https://api.telegram.org/bot<TOKEN>/getUpdates` adresini aç.
+   Cevapta `"chat":{"id":123456789` kısmındaki sayı senin **chat id**'n.
+4. Güvenli demoyla test et:
+
+   ```bash
+   export SFD_TELEGRAM_TOKEN="123456789:AA..."
+   export SFD_TELEGRAM_CHAT_ID="123456789"
+   syn-flood-detector demo --telegram
+   ```
+
+   Telefonuna önce 🔴 "SYN flood detected", sonra 🟢 "SYN flood ended" mesajı gelmeli.
+
+> Token bir şifre gibidir. Koda yazma, GitHub'a yükleme. Sadece ortam
+> değişkeninde ya da servisin `env` dosyasında tut.
+
 ## Gerçek sisteme kurulum
 
 - **Kurulum rehberi** (Linux/macOS servisi, Windows, Telegram, SIEM): [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
