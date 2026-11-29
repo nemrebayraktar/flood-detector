@@ -7,11 +7,16 @@ which offset it is, e.g. "2026-11-28 20:46:11 (UTC+03:00)".
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 
 
 def _local(ts: float) -> datetime:
-    return datetime.fromtimestamp(ts).astimezone()
+    try:
+        return datetime.fromtimestamp(ts).astimezone()
+    except (OSError, OverflowError, ValueError):
+        # Windows can't convert timestamps close to 1970 (or far future) to
+        # local time; fall back to UTC rather than crash a report.
+        return datetime.fromtimestamp(ts, tz=timezone.utc)
 
 
 def fmt_time(ts: float) -> str:
