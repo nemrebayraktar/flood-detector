@@ -6,11 +6,11 @@ import json
 
 import pytest
 
-from syn_flood_detector.alerts import AlertManager, JsonlLogger, TelegramNotifier
-from syn_flood_detector.cli import main
-from syn_flood_detector.detector import SynFloodDetector, WindowStats, run_stream
-from syn_flood_detector.responder import LINUX_SETUP, LiveResponder, build_rule
-from syn_flood_detector.simulator import ScenarioConfig, generate
+from flood_detector.alerts import AlertManager, JsonlLogger, TelegramNotifier
+from flood_detector.cli import main
+from flood_detector.detector import SynFloodDetector, WindowStats, run_stream
+from flood_detector.responder import LINUX_SETUP, LiveResponder, build_rule
+from flood_detector.simulator import ScenarioConfig, generate
 
 
 def _window(attack: bool, start: float, rate: float = 900.0) -> WindowStats:
@@ -41,7 +41,7 @@ def test_alerts_fire_only_on_start_and_end():
     assert kinds == ["attack_started", "attack_ended"]
     ended = sink.got[1]
     assert ended.duration_s == 15
-    assert ended.peak_syn_rate == 903
+    assert ended.peak_rate == 903
 
 
 def test_jsonl_logger_writes_one_json_object_per_line(tmp_path):
@@ -59,8 +59,9 @@ def test_jsonl_logger_writes_one_json_object_per_line(tmp_path):
 
 
 def test_telegram_needs_env(monkeypatch):
-    monkeypatch.delenv("SFD_TELEGRAM_TOKEN", raising=False)
-    monkeypatch.delenv("SFD_TELEGRAM_CHAT_ID", raising=False)
+    for name in ("FD_TELEGRAM_TOKEN", "FD_TELEGRAM_CHAT_ID",
+                 "SFD_TELEGRAM_TOKEN", "SFD_TELEGRAM_CHAT_ID"):
+        monkeypatch.delenv(name, raising=False)
     with pytest.raises(ValueError):
         TelegramNotifier.from_env()
 
@@ -75,8 +76,8 @@ def test_telegram_failure_never_raises(capsys):
 
 # --------------------------------------------------------------- mitigation --
 @pytest.mark.parametrize("os_name, needle", [
-    ("linux", "nft add rule inet syn_flood_detector input tcp dport 80"),
-    ("darwin", "max-src-conn-rate 100/1, overload <sfd_abusers>"),
+    ("linux", "nft add rule inet flood_detector input tcp dport 80"),
+    ("darwin", "max-src-conn-rate 100/1, overload <fd_abusers>"),
     ("windows", "-RemoteAddress 185.1.2.3"),
 ])
 def test_rules_per_os(os_name, needle):
@@ -106,7 +107,7 @@ def test_live_responder_refuses_non_linux():
 # -------------------------------------------------------------- pcap + cli --
 def test_pcap_round_trip_gives_same_verdicts(tmp_path):
     pytest.importorskip("scapy")
-    from syn_flood_detector.sources import pcap_events, write_pcap
+    from flood_detector.sources import pcap_events, write_pcap
 
     events = generate(ScenarioConfig(seed=3))
     path = str(tmp_path / "sim.pcap")
@@ -129,6 +130,6 @@ def test_cli_demo_writes_reports(tmp_path, capsys):
 
 def test_cli_low_and_slow_attack_is_missed_by_default(tmp_path):
     out = tmp_path / "r"
-    main(["demo", "--attack-rate", "120", "--out", str(out)])
+    main(["demo", "--attacks", "syn", "--attack-rate", "120", "--out", str(out)])
     report = json.loads((out / "incident.json").read_text())
     assert not any(w["is_attack"] for w in report["windows"])

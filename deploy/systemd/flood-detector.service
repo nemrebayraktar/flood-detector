@@ -1,0 +1,35 @@
+# systemd unit: runs the sensor in the background, starts at boot, restarts on failure.
+#
+# Install with:  sudo ./deploy/install-linux.sh
+# Logs:          journalctl -u flood-detector -f
+# Config:        /etc/flood-detector/env  (interface, port, Telegram secrets)
+
+[Unit]
+Description=Flood Detector - SYN / UDP / ICMP / amplification flood sensor
+Documentation=https://github.com/nemrebayraktar/flood-detector
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/flood-detector/env
+ExecStart=/opt/flood-detector/venv/bin/flood-detector monitor \
+    --iface ${FD_IFACE} \
+    --log-file /var/log/flood-detector/events.jsonl \
+    --out /var/lib/flood-detector/reports \
+    $FD_EXTRA_ARGS
+Restart=on-failure
+RestartSec=5
+
+# Hardening: the sensor only needs to capture packets and (optionally)
+# manage firewall rules, so we grant exactly those two capabilities.
+AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/log/flood-detector /var/lib/flood-detector
+
+[Install]
+WantedBy=multi-user.target

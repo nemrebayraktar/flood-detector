@@ -10,11 +10,11 @@ from __future__ import annotations
 
 import re
 
-from syn_flood_detector.detector import DetectorConfig, SynFloodDetector
-from syn_flood_detector.events import PacketEvent
-from syn_flood_detector.report import build_markdown_report
-from syn_flood_detector.sources import is_inbound
-from syn_flood_detector.timeutil import utc_offset
+from flood_detector.detector import DetectorConfig, SynFloodDetector
+from flood_detector.events import PacketEvent
+from flood_detector.report import build_markdown_report
+from flood_detector.sources import is_inbound
+from flood_detector.timeutil import utc_offset
 
 ME = "192.168.1.20"
 

@@ -6,9 +6,9 @@ clean traffic is never flagged, and a flood is reliably flagged.
 
 from __future__ import annotations
 
-from syn_flood_detector.detector import DetectorConfig, SynFloodDetector, run_stream
-from syn_flood_detector.events import PacketEvent
-from syn_flood_detector.simulator import ScenarioConfig, generate
+from flood_detector.detector import DetectorConfig, SynFloodDetector, run_stream
+from flood_detector.events import PacketEvent
+from flood_detector.simulator import ScenarioConfig, generate
 
 
 def _clean_traffic(seconds: int, rate: int):

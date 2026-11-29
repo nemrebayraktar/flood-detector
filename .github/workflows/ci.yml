@@ -24,12 +24,14 @@ jobs:
         run: pip install -e ".[dev,live]"
       - name: Run tests
         run: pytest -q
-      - name: Smoke-test the demo
-        run: syn-flood-detector demo --out ci-reports
+      - name: Smoke-test the demo (all four attacks)
+        run: flood-detector demo --out ci-reports
       - name: Smoke-test pcap export + replay
         run: |
-          syn-flood-detector simulate --pcap ci.pcap
-          syn-flood-detector replay ci.pcap --out ci-replay
+          flood-detector simulate --pcap ci.pcap --attack-seconds 5
+          flood-detector replay ci.pcap --out ci-replay
+      - name: Old command name still works
+        run: syn-flood-detector demo --attacks syn --out ci-alias
 
   shellcheck:
     runs-on: ubuntu-latest

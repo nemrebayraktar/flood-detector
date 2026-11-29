@@ -115,51 +115,60 @@ class SynFloodDetector:
         events = list(self._buffer)
         self._buffer.clear()
         self._last_end = window_end
-
         if window_start is None:
             window_start = events[0].ts
-        span = max(window_end - window_start, 1e-9)
+        return compute_syn_window(events, window_start, window_end, self.config)
 
-        syns = [e for e in events if e.is_syn]
-        syn_acks = [e for e in events if e.is_syn_ack]
-        syn_count = len(syns)
-        syn_ack_count = len(syn_acks)
 
-        syn_rate = syn_count / span
-        ratio_valid = syn_count >= self.config.min_syns_for_ratio
-        if ratio_valid:
-            half_open_ratio = 1.0 - min(syn_ack_count / syn_count, 1.0)
-        else:
-            half_open_ratio = 0.0
+def compute_syn_window(events: List[PacketEvent], window_start: float,
+                       window_end: float, config: DetectorConfig) -> WindowStats:
+    """The SYN-flood verdict for one window of handshake packets.
 
-        source_counts: Dict[str, int] = {}
-        for e in syns:
-            source_counts[e.src_ip] = source_counts.get(e.src_ip, 0) + 1
-        if source_counts:
-            top_source, top_hits = max(source_counts.items(), key=lambda kv: kv[1])
-            top_source_share = top_hits / syn_count
-        else:
-            top_source, top_source_share = None, 0.0
+    Shared by SynFloodDetector and the multi-protocol FloodDetector, so both
+    judge SYN floods with exactly the same logic.
+    """
+    span = max(window_end - window_start, 1e-9)
 
-        is_attack = (
-            syn_rate >= self.config.syn_rate_threshold
-            and half_open_ratio >= self.config.half_open_threshold
-            and syn_count >= self.config.min_syns_for_ratio
-        )
+    syns = [e for e in events if e.is_syn]
+    syn_acks = [e for e in events if e.is_syn_ack]
+    syn_count = len(syns)
+    syn_ack_count = len(syn_acks)
 
-        return WindowStats(
-            window_start=window_start,
-            window_end=window_end,
-            syn_count=syn_count,
-            syn_ack_count=syn_ack_count,
-            syn_rate=syn_rate,
-            half_open_ratio=half_open_ratio,
-            unique_sources=len(source_counts),
-            top_source=top_source,
-            top_source_share=top_source_share,
-            is_attack=is_attack,
-            ratio_valid=ratio_valid,
-        )
+    syn_rate = syn_count / span
+    ratio_valid = syn_count >= config.min_syns_for_ratio
+    if ratio_valid:
+        half_open_ratio = 1.0 - min(syn_ack_count / syn_count, 1.0)
+    else:
+        half_open_ratio = 0.0
+
+    source_counts: Dict[str, int] = {}
+    for e in syns:
+        source_counts[e.src_ip] = source_counts.get(e.src_ip, 0) + 1
+    if source_counts:
+        top_source, top_hits = max(source_counts.items(), key=lambda kv: kv[1])
+        top_source_share = top_hits / syn_count
+    else:
+        top_source, top_source_share = None, 0.0
+
+    is_attack = (
+        syn_rate >= config.syn_rate_threshold
+        and half_open_ratio >= config.half_open_threshold
+        and syn_count >= config.min_syns_for_ratio
+    )
+
+    return WindowStats(
+        window_start=window_start,
+        window_end=window_end,
+        syn_count=syn_count,
+        syn_ack_count=syn_ack_count,
+        syn_rate=syn_rate,
+        half_open_ratio=half_open_ratio,
+        unique_sources=len(source_counts),
+        top_source=top_source,
+        top_source_share=top_source_share,
+        is_attack=is_attack,
+        ratio_valid=ratio_valid,
+    )
 
 
 def run_stream(detector: SynFloodDetector, events: List[PacketEvent]) -> List[WindowStats]:

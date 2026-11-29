@@ -1,12 +1,12 @@
 [project]
-name = "syn-flood-detector"
-version = "0.2.1"
-description = "Lightweight SYN-flood / volumetric DoS detection sensor with cross-platform firewall mitigation (Linux, macOS, Windows)."
+name = "flood-detector"
+version = "0.3.0"
+description = "Lightweight flood / DoS detection sensor (TCP SYN, UDP, ICMP, DNS/NTP amplification) with alerts and cross-platform firewall mitigation (Linux, macOS, Windows)."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
 authors = [{ name = "Necdet Emre Bayraktar" }]
-keywords = ["security", "soc", "ddos", "dos", "syn-flood", "ids", "blue-team", "nftables"]
+keywords = ["security", "soc", "ddos", "dos", "syn-flood", "udp-flood", "amplification", "ids", "blue-team", "nftables"]
 dependencies = []
 
 [project.optional-dependencies]
@@ -14,10 +14,12 @@ live = ["scapy>=2.5"]
 dev = ["pytest>=7"]
 
 [project.scripts]
-syn-flood-detector = "syn_flood_detector.cli:main"
+flood-detector = "flood_detector.cli:main"
+# Old name from v0.1-v0.2, kept so existing scripts and habits keep working.
+syn-flood-detector = "flood_detector.cli:main"
 
 [project.urls]
-Repository = "https://github.com/nemrebayraktar/syn-flood-detector"
+Repository = "https://github.com/nemrebayraktar/flood-detector"
 
 [build-system]
 requires = ["setuptools>=68"]
