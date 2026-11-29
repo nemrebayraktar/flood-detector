@@ -328,8 +328,18 @@ def _event_to_record(ev: PacketEvent) -> PacketRecord:
     return PacketRecord(ev.ts, "tcp", ev.src_ip, ev.dst_ip, 40000, ev.dst_port, 44, "S")
 
 
+# Fixed, locally administered MAC addresses for exported packets. Leaving the
+# Ethernet addresses blank makes scapy look them up (ARP / interface queries),
+# which needs root on macOS (/dev/bpf) and Npcap on Windows. A simulated
+# capture doesn't need real MACs.
+_SIM_SRC_MAC = "02:00:00:00:00:01"
+_SIM_DST_MAC = "02:00:00:00:00:02"
+
+
 def write_pcap(items: Iterable[Union[PacketRecord, PacketEvent]], path: str) -> int:
-    """Export records or events to a .pcap file (opens in Wireshark)."""
+    """Export records or events to a .pcap file (opens in Wireshark).
+
+    Works without root or a capture driver on every OS."""
     scapy = _scapy()
     with scapy.PcapWriter(path, sync=False) as writer:
         count = 0
@@ -352,7 +362,7 @@ def write_pcap(items: Iterable[Union[PacketRecord, PacketEvent]], path: str) -> 
                     l4 = scapy.ICMP(type=rec.icmp_type if rec.icmp_type is not None else 8)
                 l4_len = 8
             pad = max(rec.size - header - l4_len, 0)
-            pkt = scapy.Ether() / ip / l4
+            pkt = scapy.Ether(src=_SIM_SRC_MAC, dst=_SIM_DST_MAC) / ip / l4
             if pad:
                 pkt = pkt / scapy.Raw(b"\x00" * pad)
             pkt.time = rec.ts

@@ -220,11 +220,11 @@ def test_loopback_dedupe_drops_only_immediate_copies():
     from flood_detector.sources import _Dedupe
 
     d = _Dedupe()
-    p1 = s.Ether() / s.IP(dst="127.0.0.1") / s.UDP(dport=9)
+    p1 = s.Ether(src="02:00:00:00:00:01", dst="02:00:00:00:00:02") / s.IP(src="127.0.0.2", dst="127.0.0.1") / s.UDP(dport=9)
     p1.time = 10.0
-    p2 = s.Ether() / s.IP(dst="127.0.0.1") / s.UDP(dport=9)
+    p2 = s.Ether(src="02:00:00:00:00:01", dst="02:00:00:00:00:02") / s.IP(src="127.0.0.2", dst="127.0.0.1") / s.UDP(dport=9)
     p2.time = 10.001
-    p3 = s.Ether() / s.IP(dst="127.0.0.1") / s.UDP(dport=9)
+    p3 = s.Ether(src="02:00:00:00:00:01", dst="02:00:00:00:00:02") / s.IP(src="127.0.0.2", dst="127.0.0.1") / s.UDP(dport=9)
     p3.time = 11.0
     assert [d.seen(p1), d.seen(p2), d.seen(p3)] == [False, True, False]
 
