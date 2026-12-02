@@ -25,6 +25,9 @@ from typing import Optional
 from .alerts import Incident
 
 VERSION = 1
+LABELS_TR = {"syn": "SYN flood", "udp": "UDP flood", "icmp": "ICMP (ping) flood",
+             "amp": "Amplifikasyon saldırısı"}
+DETAIL_TR = {"icmp": "gelen ping istekleri"}
 
 
 def incident_to_event(inc: Incident) -> dict:
@@ -38,8 +41,20 @@ def incident_to_event(inc: Incident) -> dict:
     else:
         text = (f"Lasted {inc.duration_s or 0:.0f}s, peak {inc.peak_rate or 0:.0f} "
                 f"{inc.unit}, max sources {inc.max_sources}.")
+    label_tr = LABELS_TR.get(inc.attack, inc.label)
+    if started:
+        title_tr = f"🔴 {inc.host} üzerinde {label_tr} tespit edildi"
+        text_tr = (f"{inc.rate:.0f} {inc.unit} | {DETAIL_TR.get(inc.attack, inc.detail)} | "
+                   f"kaynak {inc.unique_sources}"
+                   + (f" (en yoğun: {inc.top_source})" if inc.top_source else "")
+                   + f" | servis {inc.service}")
+    else:
+        title_tr = f"✅ {inc.host} üzerinde {label_tr} bitti"
+        text_tr = (f"{inc.duration_s or 0:.0f} sn sürdü, zirve {inc.peak_rate or 0:.0f} "
+                   f"{inc.unit}, en fazla {inc.max_sources} kaynak.")
     return {"v": VERSION, "type": "alert", "sensor": "flood", "host": inc.host,
-            "kind": inc.attack, "label": inc.label,
+            "kind": inc.attack, "label": inc.label, "label_tr": label_tr,
+            "title_tr": title_tr, "text_tr": text_tr,
             "state": "start" if started else "end",
             "severity": "high" if started else "medium", "ts": inc.ts,
             "title": title, "text": text,

@@ -20,6 +20,7 @@ def test_incident_maps_to_shared_format():
     assert start["v"] == 1 and start["sensor"] == "flood" and start["state"] == "start"
     assert start["kind"] == "syn" and "950 SYN/s" in start["text"]
     assert end["state"] == "end" and "peak 1200" in end["text"]
+    assert "tespit edildi" in start["title_tr"] and "zirve 1200" in end["text_tr"]
 
 
 def test_sender_posts_with_key():
