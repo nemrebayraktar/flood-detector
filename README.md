@@ -37,6 +37,7 @@ Sources: 520 (top: 185.58.203.246)
 | ↔️ **Direction-aware** | Counts only traffic aimed **at** this machine; its own browsing never triggers an alert |
 | 📡 **Four input modes** | safe simulation · `.pcap` replay · `.pcap` export for Wireshark · live interface capture (IPv4 + IPv6) |
 | 🔔 **Alerting** | Telegram message when each attack **starts** and **ends**, never one per window |
+| 🖥️ **Live dashboard** | `--console URL` streams alerts and live rates to [Sentinel Console](https://github.com/nemrebayraktar/wifi-detector) (desktop popups with sound on macOS / Windows / Linux) |
 | 📊 **Traffic overview** | Packets and bytes in/out per protocol, top remote hosts, most-hit local ports |
 | 🛡️ **Mitigation** | Per-attack rules for Linux `nftables` (automatic, own table, one-command undo), macOS `pf` and Windows Firewall |
 | 📝 **Reports & logs** | Markdown incident report in local time; JSON Lines for Wazuh / Elastic / Splunk |
@@ -175,6 +176,19 @@ sudo ./deploy/install-linux.sh
 journalctl -u flood-detector -f
 ```
 
+### Sentinel Console (dashboard + desktop alerts)
+
+Run the console on the computer you're looking at, point the sensor at it:
+
+```bash
+sentinel-console                                   # prints its address and key
+sudo flood-detector monitor --console http://192.168.64.1:8787 --console-key KEY
+flood-detector demo --console http://127.0.0.1:8787 --console-key KEY --pace 0.3   # try it
+```
+
+The console ships with [wifi-detector](https://github.com/nemrebayraktar/wifi-detector),
+so one dashboard shows Wi-Fi attacks and floods side by side.
+
 ### Mitigation per attack and platform
 
 | | Linux (`nftables`, automatic) | macOS (`pf`, generated) | Windows Firewall (generated) |
@@ -213,6 +227,7 @@ remove them with `sudo nft delete table inet flood_detector`.
 | `sources.py` | live capture, pcap read/write, local address discovery (optional scapy) |
 | `simulator.py` | deterministic synthetic traffic, SYN-only and multi-protocol |
 | `alerts.py` | per-attack start/end state machines, Telegram, JSON Lines |
+| `console.py` | sends alerts + per-window metrics to Sentinel Console (background thread) |
 | `responder.py` | per-attack, per-OS mitigation (dry-run / live nftables) |
 | `report.py` | Markdown and JSON incident reports, traffic totals |
 | `cli.py` | commands and the shared pipeline |

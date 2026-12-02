@@ -14,6 +14,7 @@ Every command runs the same pipeline:
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import threading
 import time
@@ -47,6 +48,8 @@ class Pipeline:
     responder: object
     alerts: AlertHub
     jsonl: Optional[JsonlLogger] = None
+    console: Optional[object] = None          # console.ConsoleSender
+    pace: float = 0.0                         # demo: pause per window (live dashboards)
     quiet: bool = False
     windows: Deque[TrafficWindow] = field(
         default_factory=lambda: deque(maxlen=MAX_REPORT_WINDOWS))
@@ -66,6 +69,14 @@ class Pipeline:
             for kind in w.attacks:
                 self.responder.mitigate(signals[kind])
         self.alerts.process(w)
+        if self.console is not None:
+            self.console.status(w)
+            if self.pace:
+                time.sleep(self.pace)
+
+    def close(self) -> None:
+        if self.console is not None:
+            self.console.close()
 
     def write_reports(self, out: str) -> None:
         out_dir = Path(out)
@@ -145,6 +156,13 @@ def _pipeline(args, service: str, port: Optional[int]) -> Pipeline:
         except ValueError as exc:
             print(f"[error] {exc}", file=sys.stderr)
             raise SystemExit(2)
+    console = None
+    if getattr(args, "console", None):
+        from .console import ConsoleSender
+        key = args.console_key or os.environ.get("SENTINEL_KEY", "")
+        console = ConsoleSender(args.console, key)
+        notifiers.append(console)
+        print(f"Sending alerts and live metrics to Sentinel Console: {console.url}")
 
     print(f"Platform: {os_name}  (mitigation mode: "
           f"{'LIVE' if getattr(args, 'live_mitigate', False) else 'dry-run'})")
@@ -153,6 +171,8 @@ def _pipeline(args, service: str, port: Optional[int]) -> Pipeline:
         responder=responder,
         alerts=AlertHub(service=service, notifiers=notifiers),
         jsonl=jsonl,
+        console=console,
+        pace=getattr(args, "pace", 0.0) or 0.0,
     )
 
 
@@ -169,6 +189,7 @@ def _run_records(args, records, local: Optional[Set[str]], service: str,
     if tail is not None:
         pipe.handle(tail)
     pipe.write_reports(args.out)
+    pipe.close()
     return 0
 
 
@@ -290,6 +311,7 @@ def cmd_monitor(args) -> int:
         if tail is not None:
             pipe.handle(tail)
         pipe.write_reports(args.out)
+    pipe.close()
     return 0
 
 
@@ -325,6 +347,11 @@ def _add_response_args(p: argparse.ArgumentParser) -> None:
     g.add_argument("--telegram", action="store_true",
                    help="send start/end alerts via Telegram "
                         "(needs FD_TELEGRAM_TOKEN and FD_TELEGRAM_CHAT_ID)")
+    g.add_argument("--console", metavar="URL", default=None,
+                   help="send alerts + live metrics to Sentinel Console, "
+                        "e.g. http://192.168.64.1:8787")
+    g.add_argument("--console-key", metavar="KEY", default=None,
+                   help="Sentinel Console key (or the SENTINEL_KEY env var)")
 
 
 def _add_scenario_args(p: argparse.ArgumentParser) -> None:
@@ -356,6 +383,8 @@ def build_parser() -> argparse.ArgumentParser:
     _add_scenario_args(demo)
     _add_detection_args(demo)
     _add_response_args(demo)
+    demo.add_argument("--pace", type=float, default=0.0, metavar="SEC",
+                      help="pause between windows, to watch the demo live in the console")
     demo.set_defaults(func=cmd_demo)
 
     sim = sub.add_parser("simulate", help="export the simulated scenario to .pcap")
