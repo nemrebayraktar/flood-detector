@@ -70,8 +70,41 @@ def test_telegram_failure_never_raises(capsys):
     mgr_sink = TelegramNotifier(token="x", chat_id="y", timeout=0.5,
                                 api_base="http://127.0.0.1:9")  # closed port
     mgr = AlertManager(service="s", notifiers=[mgr_sink], host="h")
-    mgr.process(_window(True, 0))  # must not raise
+    mgr.process(_window(True, 0))  # must not raise, must not wait for the network
+    mgr_sink.close(timeout=3)
     assert "Telegram alert failed" in capsys.readouterr().err
+    assert mgr_sink.queued == 1     # kept for later, not lost
+
+
+def test_telegram_queue_delivers_when_back_online():
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    got = []
+
+    class H(BaseHTTPRequestHandler):
+        def do_POST(self):
+            got.append(self.rfile.read(int(self.headers["Content-Length"])))
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    sink = TelegramNotifier(token="x", chat_id="y", timeout=0.5, api_base="http://127.0.0.1:9")
+    mgr = AlertManager(service="s", notifiers=[sink], host="h")
+    mgr.process(_window(True, 0))
+    import time
+    time.sleep(0.5)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    sink.api_base = f"http://127.0.0.1:{srv.server_address[1]}"
+    sink._wake.set()
+    for _ in range(50):
+        if got:
+            break
+        time.sleep(0.1)
+    srv.shutdown()
+    assert got and sink.queued == 0
 
 
 # --------------------------------------------------------------- mitigation --

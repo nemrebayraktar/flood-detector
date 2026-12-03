@@ -75,8 +75,11 @@ class Pipeline:
                 time.sleep(self.pace)
 
     def close(self) -> None:
-        if self.console is not None:
-            self.console.close()
+        # flush background senders (Sentinel Console, Telegram queue)
+        for n in getattr(self.alerts, "notifiers", []):
+            close = getattr(n, "close", None)
+            if close is not None:
+                close()
 
     def write_reports(self, out: str) -> None:
         out_dir = Path(out)

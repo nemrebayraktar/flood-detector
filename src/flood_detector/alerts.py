@@ -25,10 +25,12 @@ import json
 import os
 import socket
 import sys
+import threading
 import urllib.parse
 import urllib.request
+from collections import deque
 from dataclasses import asdict, dataclass, field
-from typing import Dict, List, Optional, Protocol, Union
+from typing import Deque, Dict, List, Optional, Protocol, Union
 
 from .detector import WindowStats
 from .protocols import ATTACK_LABELS
@@ -118,18 +120,30 @@ class ConsoleNotifier:
 
 @dataclass
 class TelegramNotifier:
-    """Send alerts through a Telegram bot.
+    """Send alerts through a Telegram bot, from a background thread.
 
     Credentials come from the environment, never from code or the repo:
         FD_TELEGRAM_TOKEN    - bot token from @BotFather
         FD_TELEGRAM_CHAT_ID  - your chat id
     (The v0.2 names SFD_TELEGRAM_TOKEN / SFD_TELEGRAM_CHAT_ID still work.)
+
+    Detection never waits for Telegram. When the internet is down, alerts wait
+    in a queue and are sent in order once the connection is back.
     """
 
     token: str
     chat_id: str
     timeout: float = 5.0
     api_base: str = "https://api.telegram.org"
+    max_queue: int = 200
+
+    def __post_init__(self) -> None:
+        self._pending: Deque[str] = deque(maxlen=self.max_queue)
+        self._lock = threading.Lock()
+        self._wake = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+        self._closing = False
+        self._offline = False
 
     @classmethod
     def from_env(cls) -> "TelegramNotifier":
@@ -145,15 +159,61 @@ class TelegramNotifier:
         return cls(token=token, chat_id=chat_id)
 
     def notify(self, incident: Incident) -> None:
+        with self._lock:
+            self._pending.append(incident.to_text())
+            if self._thread is None:
+                self._thread = threading.Thread(target=self._loop, daemon=True)
+                self._thread.start()
+        self._wake.set()
+
+    def _send(self, text: str) -> None:
         url = f"{self.api_base}/bot{self.token}/sendMessage"
-        data = urllib.parse.urlencode(
-            {"chat_id": self.chat_id, "text": incident.to_text()}
-        ).encode()
-        try:
-            with urllib.request.urlopen(url, data=data, timeout=self.timeout) as resp:
-                resp.read()
-        except Exception as exc:  # network errors must never stop detection
-            print(f"[warn] Telegram alert failed: {exc}", file=sys.stderr)
+        data = urllib.parse.urlencode({"chat_id": self.chat_id, "text": text}).encode()
+        with urllib.request.urlopen(url, data=data, timeout=self.timeout) as resp:
+            resp.read()
+
+    def _loop(self) -> None:
+        delay = 5.0
+        while True:
+            with self._lock:
+                text = self._pending[0] if self._pending else None
+            if text is None:
+                if self._closing:
+                    return
+                self._wake.wait()
+                self._wake.clear()
+                continue
+            try:
+                self._send(text)
+            except Exception as exc:  # network errors must never stop detection
+                if not self._offline:
+                    print(f"[warn] Telegram alert failed: {exc} (queued, will retry)",
+                          file=sys.stderr)
+                    self._offline = True
+                if self._closing:
+                    return
+                self._wake.wait(delay)
+                self._wake.clear()
+                delay = min(delay * 2, 300.0)
+                continue
+            with self._lock:
+                if self._pending and self._pending[0] is text:
+                    self._pending.popleft()
+            if self._offline:
+                print("[info] Telegram reachable again, queued alerts sent.", file=sys.stderr)
+                self._offline = False
+            delay = 5.0
+
+    @property
+    def queued(self) -> int:
+        return len(self._pending)
+
+    def close(self, timeout: float = 5.0) -> None:
+        """Try to deliver what's queued (up to `timeout` seconds), then stop."""
+        self._closing = True
+        self._wake.set()
+        if self._thread is not None:
+            self._thread.join(timeout)
 
 
 @dataclass
